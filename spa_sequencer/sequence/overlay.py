@@ -122,7 +122,7 @@ def draw_sequence_overlay_cb(drawer: OverlayDrawer):
         return
 
     # Only draw overlay if current scene matches master strip's scene.
-    master_strip = get_sync_master_strip(use_cache=True)[0]
+    master_strip = get_sync_master_strip()[0]
     if not master_strip or master_strip.scene != context.scene:
         return
 
@@ -145,7 +145,7 @@ def draw_sequence_overlay_cb(drawer: OverlayDrawer):
     # List strips using the currently active scene in the master sequence timeline
     scene_strips = [
         s
-        for s in sync_settings.master_scene.sequence_editor.strips
+        for s in context.sequencer_scene.sequence_editor.strips
         if isinstance(s, bpy.types.SceneStrip)
         and s.scene == context.scene
         and s != master_strip
@@ -201,7 +201,7 @@ class DOPESHEET_GGT_SequenceGizmos(bpy.types.GizmoGroup):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        master_strip = get_sync_master_strip(use_cache=True)[0]
+        master_strip = get_sync_master_strip()[0]
         return (
             context.window_manager.sequence_settings.overlay_dopesheet
             and master_strip
@@ -240,7 +240,7 @@ class DOPESHEET_GGT_SequenceGizmos(bpy.types.GizmoGroup):
             height=ui_scaled(TIMELINE_HEIGHT),
         )
 
-        strip, _ = get_sync_master_strip(use_cache=True)
+        strip, _ = get_sync_master_strip()
 
         # Toggle strip handles based on whether there is an active master strip
         for gizmo in (self.right_handle, self.left_handle, self.shot_handle):

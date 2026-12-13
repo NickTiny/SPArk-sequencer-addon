@@ -26,7 +26,7 @@ class SEQUENCER_PT_SyncPanel(bpy.types.Panel):
             icon="UV_SYNC_SELECT",
             depress=settings.enabled,
         )
-        self.layout.prop(settings, "master_scene")
+        self.layout.prop(context.window.workspace, "sequencer_scene", text="Master Scene")
 
 
 class SEQUENCER_PT_SyncPanelAdvancedSettings(bpy.types.Panel):
@@ -41,7 +41,6 @@ class SEQUENCER_PT_SyncPanelAdvancedSettings(bpy.types.Panel):
 
     def draw(self, context):
         settings = get_sync_settings()
-        self.layout.prop(settings, "keep_gpencil_tool_settings")
         self.layout.prop(settings, "bidirectional")
         self.layout.prop(settings, "use_preview_range")
         self.layout.prop(settings, "sync_all_windows")
@@ -61,7 +60,7 @@ class SEQUENCER_PT_scene_properties(bpy.types.Panel):
         layout = self.layout
         layout.use_property_split = True
         layout.use_property_decorate = False
-        scene: bpy.types.Scene = get_sync_settings().master_scene
+        scene: bpy.types.Scene = context.sequencer_scene
 
         if not scene:
             layout.label(text="Master Scene not Set", icon="SCENE_DATA")

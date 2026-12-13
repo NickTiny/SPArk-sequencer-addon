@@ -3,7 +3,7 @@
 
 import bpy
 
-from ..sync.core import get_sync_settings
+from ..sync.core import get_sync_master_strip_index
 
 from ..utils import register_classes, unregister_classes
 
@@ -21,12 +21,12 @@ class SequenceSettings(bpy.types.PropertyGroup):
 
     def shot_active_index_get_cb(self):
         """Get sequence active shot index."""
-        return get_sync_settings().last_master_strip_idx
+        return get_sync_master_strip_index()
 
     def shot_active_index_set_cb(self, idx):
         """Set sequence active shot index."""
         # Move to beginning of shot strip in master scene.
-        scene = get_sync_settings().master_scene
+        scene = bpy.context.sequencer_scene
         frame = scene.sequence_editor.strips_all[idx].left_handle
         scene.frame_set(frame)
 

@@ -6,11 +6,7 @@ from typing import Callable, List
 import bpy
 
 from ..preferences import get_addon_prefs
-from ..sync.core import (
-    get_sync_settings,
-    remap_frame_value,
-    sync_system_update
-)
+from ..sync.core import remap_frame_value, refresh_sync
 from ..utils import register_classes, unregister_classes
 
 
@@ -650,7 +646,7 @@ def get_valid_shot_scenes() -> list[bpy.types.Scene]:
             # Discard template scenes.
             not scene.asset_data is not None
             # Discard master sync scene.
-            and scene != get_sync_settings().master_scene
+            and scene != bpy.context.sequencer_scene
             # Discard empty scenes.
             and len(scene.collection.all_objects)
         )
@@ -728,7 +724,7 @@ def set_active_audition(
         adjust_shot_duration(audition_strip, offset)
     audition_strip.audition.active = active_strip.name
     audition_strip.name = f"Active: {active_strip.name}"
-    sync_system_update(context, force=True)
+    refresh_sync(context)
 
 
 class AuditionStripProperties(bpy.types.PropertyGroup):

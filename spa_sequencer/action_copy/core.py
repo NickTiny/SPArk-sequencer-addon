@@ -3,7 +3,7 @@
 import bpy
 from bpy.types import Object, Collection, Scene, Context
 
-from ..sync.core import sync_system_update
+from ..sync.core import refresh_sync
 
 # Helpers
 def _obj_has_animation(obj: Object) -> bool:
@@ -83,7 +83,7 @@ def action_copy_scene(
         [obj for obj in new_scene.collection.all_objects if _obj_has_animation(obj)],
     )
 
-    sync_system_update(context, force=True)
+    refresh_sync(context)
     return new_scene, manifest
 
 
@@ -92,5 +92,5 @@ def action_copy_object_in_scene(
 ) -> dict[Object, Object]:
     """Replace selected objects in a scene and ancestor collections."""
     manifest = _apply_action_copy(scene, objs)
-    sync_system_update(context, force=True)
+    refresh_sync(context)
     return manifest

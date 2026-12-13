@@ -20,9 +20,8 @@ from .core import (
 from .naming import shot_naming, ShotNamingProperty
 from ..sync.core import (
     get_sync_master_strip,
-    get_sync_settings,
     remap_frame_value,
-    sync_system_update,
+    refresh_sync,
 )
 from ..action_copy.core import action_copy_scene
 from ..utils import get_edit_scene, register_classes, unregister_classes
@@ -593,7 +592,7 @@ class SEQUENCER_OT_shot_timing_adjust(bpy.types.Operator):
         edit_scene = get_edit_scene(context)
         
         if context.area.type == "DOPESHEET_EDITOR":
-            strip = get_sync_master_strip(use_cache=True)[0]
+            strip = get_sync_master_strip()[0]
             return strip if strip and strip.scene == context.window.scene else None
         elif edit_scene.sequence_editor and isinstance(
             edit_scene.sequence_editor.active_strip, bpy.types.SceneStrip
@@ -625,7 +624,7 @@ class SEQUENCER_OT_shot_timing_adjust(bpy.types.Operator):
         self.original_strip_duration = self.strip.duration
         self.original_strip_scene_end = self.strip.scene.frame_end
         self.original_strip_offset_start = self.strip.left_handle_offset
-        self.original_edit_frame_end = get_sync_settings().master_scene.frame_end
+        self.original_edit_frame_end = get_edit_scene(context).frame_end
 
         context.window_manager.modal_handler_add(self)
         return {"RUNNING_MODAL"}
@@ -686,7 +685,7 @@ class SEQUENCER_OT_shot_timing_adjust(bpy.types.Operator):
             delta = self.strip.duration - self.original_strip_duration
             adjust_shot_duration(self.strip, offset - delta, from_frame_start)
 
-        edit_scene = get_sync_settings().master_scene
+        edit_scene = get_edit_scene(context)
         if from_frame_start or self.mode == "SLIP":
             # NOTE: When adjusting from frame start, the current frame does not change.
             #       Set time to a non meaningful value before re-setting the correct frame
@@ -1131,7 +1130,7 @@ class SEQUENCER_OT_shot_copy_targets_to_selected(bpy.types.Operator):
                 strip = strip.strips.get(strip.audition.active)
             strip.scene = active.scene
             strip.scene_camera = active.scene_camera
-        sync_system_update(context, force=True)
+        refresh_sync(context)
         self.report({"INFO"}, f"Copied targets to {len(targets)} strip(s).")
         return {"FINISHED"}
 

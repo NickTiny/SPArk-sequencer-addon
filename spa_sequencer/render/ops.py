@@ -18,7 +18,6 @@ from .tasks import (
     ValueOverrides,
 )
 
-from ..sync.core import get_sync_settings
 from ..utils import register_classes, unregister_classes, get_edit_scene
 
 
@@ -180,15 +179,12 @@ class SEQUENCER_OT_batch_render(bpy.types.Operator):
             self.report({"WARNING"}, f"Nothing to render in {get_edit_scene(context).name}")
             self.render_props.status = "CANCELLED"
             return False
-
         # Disable synchronization while rendering to avoid issues with
         # conflicting frame change callbacks behaviors.
-        self.global_overrides.set(get_sync_settings(), "enabled", False)
+        for workspace in bpy.data.workspaces:
+            self.global_overrides.set(workspace, "use_scene_time_sync", False)
 
-        if any(
-            isinstance(task, (SequenceRenderTask, StripRenderTask))
-            for task in self.tasks
-        ):
+        if any(isinstance(task, (SequenceRenderTask, StripRenderTask)) for task in self.tasks):
             # Setting up render window can be skipped in non-modal mode.
             if self.options.is_invoke:
                 self.setup_render_window(context)
@@ -384,9 +380,7 @@ class SEQUENCER_OT_batch_render(bpy.types.Operator):
             return {"FINISHED"}
 
         if get_edit_scene(context).batch_render_options.renderer == "VIEWPORT":
-            self.report(
-                {"ERROR"}, "Blocking render incompatible with viewport rendering."
-            )
+            self.report({"ERROR"}, "Blocking render incompatible with viewport rendering.")
             return {"CANCELLED"}
 
         # Otherwise, run synchronously.
@@ -399,9 +393,7 @@ class SEQUENCER_OT_batch_render(bpy.types.Operator):
             try:
                 self.consume_task_sync(context)
             except Exception as e:
-                self.report(
-                    {"ERROR"}, f"Batch Render failed. \n{traceback.format_exc()}"
-                )
+                self.report({"ERROR"}, f"Batch Render failed. \n{traceback.format_exc()}")
                 self.cancel(context)
                 return {"CANCELLED"}
 
@@ -481,8 +473,7 @@ class SEQUENCER_OT_new_output_scene(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        master_scene = get_sync_settings().master_scene
-        return bool(master_scene and master_scene.sequence_editor)
+        return bool(get_edit_scene(context).sequence_editor)
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self)
@@ -493,7 +484,7 @@ class SEQUENCER_OT_new_output_scene(bpy.types.Operator):
         self.layout.prop(self, "set_color_management")
 
     def execute(self, context: bpy.types.Context):
-        edit_scene = get_sync_settings().master_scene
+        edit_scene = get_edit_scene(context)
 
         # Create new output scene.
         new_output_scene = bpy.data.scenes.new(self.scene_name)

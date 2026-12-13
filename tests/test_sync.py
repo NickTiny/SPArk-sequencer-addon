@@ -3,16 +3,38 @@
 
 import bpy
 
-from pytest import fixture
+from pytest import fixture, mark
 
-from spa_sequencer.sync.core import remap_frame_value, get_sync_settings, set_grease_pencil_brush
+from spa_sequencer.sync.core import (
+    get_scene_strip_at_frame,
+    get_sync_settings,
+    on_frame_changed,
+    remap_frame_value,
+    unmap_frame_value,
+)
 from spa_sequencer.shot.core import make_meta_strip
 
 from utils import create_shot_scene
 
 
+def emulate_native_scene_time_sync(scene, depsgraph):
+    """Stand-in for Blender's Sync Scene Time, which does not run in background mode."""
+    workspace = bpy.context.window.workspace
+    master = workspace.sequencer_scene
+    if not workspace.use_scene_time_sync or scene != master:
+        return
+    strip, frame = get_scene_strip_at_frame(master.frame_current, master.sequence_editor)
+    if not strip:
+        return
+    if strip.scene.frame_current != frame:
+        strip.scene.frame_set(frame)
+    if strip.scene_camera:
+        strip.scene.camera = strip.scene_camera
+    bpy.context.window.scene = strip.scene
+
+
 @fixture
-def basic_synced_setup() -> tuple[bpy.types.Scene, bpy.types.SceneStrip]:
+def basic_synced_setup():
     """
     Generate a basic setup with an edit scene and 1 shot scene of default length (250f).
     It also enables the sync system.
@@ -28,10 +50,13 @@ def basic_synced_setup() -> tuple[bpy.types.Scene, bpy.types.SceneStrip]:
     shot_strip = create_shot_scene(edit_scene, 1, 1)
 
     # Setup and enable sync system
-    sync_settings.master_scene = edit_scene
+    bpy.context.window.workspace.sequencer_scene = edit_scene
+    bpy.app.handlers.frame_change_post.append(emulate_native_scene_time_sync)
     sync_settings.enabled = True
 
-    return edit_scene, shot_strip
+    yield edit_scene, shot_strip
+
+    bpy.app.handlers.frame_change_post.remove(emulate_native_scene_time_sync)
 
 
 @fixture
@@ -88,12 +113,105 @@ def test_disable_sync(basic_synced_setup):
     assert shot_frame == shot_strip.scene.frame_current
 
 
+def test_synchronize_operator_toggles_native_sync_and_extras(basic_synced_setup):
+    edit_scene, shot_strip = basic_synced_setup
+    settings = get_sync_settings()
+    workspace = bpy.context.window.workspace
+    settings.enabled = False
+    settings.active_follows_playhead = True
+    settings.use_preview_range = True
+    edit_scene.sequence_editor.active_strip = None
+    shot_strip.scene.use_preview_range = False
+
+    assert bpy.ops.wm.timeline_sync_toggle() == {"FINISHED"}
+    assert settings.enabled
+    assert workspace.use_scene_time_sync
+    assert workspace.sequencer_scene == edit_scene
+    assert on_frame_changed in bpy.app.handlers.frame_change_post
+    assert edit_scene.sequence_editor.active_strip == shot_strip
+    assert shot_strip.scene.use_preview_range
+
+    assert bpy.ops.wm.timeline_sync_toggle() == {"FINISHED"}
+    assert not settings.enabled
+    assert not workspace.use_scene_time_sync
+
+
+def test_enabled_is_native_sync_flag(basic_synced_setup):
+    settings = get_sync_settings()
+    workspace = bpy.context.window.workspace
+
+    workspace.use_scene_time_sync = False
+    assert not settings.enabled
+    workspace.use_scene_time_sync = True
+    assert settings.enabled
+
+
+def test_handler_registered_only_when_an_extra_is_enabled():
+    settings = get_sync_settings()
+    settings.bidirectional = False
+    settings.use_preview_range = False
+    settings.active_follows_playhead = False
+    assert on_frame_changed not in bpy.app.handlers.frame_change_post
+
+    settings.active_follows_playhead = True
+    assert on_frame_changed in bpy.app.handlers.frame_change_post
+
+
+def test_synchronize_operator_requires_sequencer_scene():
+    workspace = bpy.context.window.workspace
+    workspace.sequencer_scene = None
+    assert bpy.ops.wm.timeline_sync_toggle() == {"CANCELLED"}
+    assert not get_sync_settings().enabled
+    assert not workspace.use_scene_time_sync
+
+
+@mark.parametrize("nested", [False, True])
+def test_load_enables_selected_workspace_and_initializes_extras(tmp_path, nested):
+    workspace = bpy.context.window.workspace
+    edit_scene = bpy.context.scene
+    edit_scene.name = "EDIT"
+    edit_scene.sequence_editor_create()
+    strip = create_shot_scene(edit_scene, 1, 1)
+    if nested:
+        make_meta_strip([strip], "Meta", 1, 1)
+    other_edit = bpy.data.scenes.new("AAA Other Edit")
+    other_edit.sequence_editor_create().strips.new_scene(
+        "Other Shot", strip.scene, channel=1, frame_start=1
+    )
+    workspace.sequencer_scene = edit_scene
+    workspace.use_scene_time_sync = False
+    edit_scene.sequence_editor.active_strip = None
+    strip.scene.use_preview_range = False
+    path = str(tmp_path / "load.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+
+    workspace = bpy.context.window.workspace
+    edit_scene = bpy.data.scenes["EDIT"]
+    assert workspace.sequencer_scene == edit_scene
+    assert get_sync_settings().enabled
+    assert workspace.use_scene_time_sync
+    assert edit_scene.sequence_editor.active_strip is not None
+    assert bpy.data.scenes["SHOT"].use_preview_range
+
+
+def test_load_without_scene_strips_disables_sync(tmp_path):
+    workspace = bpy.context.window.workspace
+    workspace.sequencer_scene = bpy.context.scene
+    workspace.use_scene_time_sync = True
+    path = str(tmp_path / "empty.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=path)
+
+    assert not get_sync_settings().enabled
+    assert not bpy.context.window.workspace.use_scene_time_sync
+
+
 def test_change_master_scene(basic_synced_setup):
     edit_scene, shot_strip = basic_synced_setup
-    sync_settings = get_sync_settings()
 
     # Unset master scene
-    sync_settings.master_scene = None
+    bpy.context.window.workspace.sequencer_scene = None
 
     # Change edit scene's frame within shot's boundaries
     shot_frame = shot_strip.scene.frame_current
@@ -118,104 +236,6 @@ def test_window_scene_sync(basic_synced_setup):
     for strip in edit_scene.sequence_editor.strips:
         edit_scene.frame_set(strip.left_handle)
         assert bpy.context.window.scene == strip.scene
-
-
-def test_keep_gp_toolsettings(basic_synced_setup):
-    edit_scene, shot_strip_1 = basic_synced_setup
-    sync_settings = get_sync_settings()
-
-    sync_settings.keep_gpencil_tool_settings = True
-
-    # Shot 1
-    # Create GP object and change tool settings's brush type
-    bpy.context.window.scene = shot_strip_1.scene
-    bpy.ops.object.grease_pencil_add(type="MONKEY")
-    bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
-    
-    gpencil_shot_1 = bpy.context.active_object
-    gp_settings_1 = shot_strip_1.scene.tool_settings.gpencil_paint
-    set_grease_pencil_brush(bpy.context, bpy.data.brushes["Pencil"])
-
-
-    # Shot 2
-    # Create a GP object and assign the same materials as the first one
-    shot_strip_2 = create_shot_scene(edit_scene, 1, shot_strip_1.right_handle)
-    bpy.context.window.scene = shot_strip_2.scene
-    bpy.ops.object.grease_pencil_add(type="MONKEY")
-    bpy.ops.object.mode_set(mode="PAINT_GREASE_PENCIL")
-    gpencil_shot_2 = bpy.context.active_object
-    for idx, material in enumerate(gpencil_shot_1.data.materials):
-        gpencil_shot_2.material_slots[idx].material = material
-    # Select a different brush type than in Shot 1
-    gp_settings_2 = shot_strip_2.scene.tool_settings.gpencil_paint
-    set_grease_pencil_brush(bpy.context, bpy.data.brushes["Paint"])
-
-    # Shot 3
-    # Empty scene
-    shot_strip_3 = create_shot_scene(edit_scene, 1, shot_strip_2.right_handle)
-    gp_settings_3 = shot_strip_3.scene.tool_settings.gpencil_paint
-
-    # Start the tests from a neutral scene
-    bpy.context.window.scene = edit_scene
-    edit_scene.frame_set(0)
-
-    # Go to Shot 1 and change the active object's material
-    edit_scene.frame_set(shot_strip_1.left_handle)
-    gpencil_shot_1.active_material_index = 2
-
-    # Go to Shot2
-    edit_scene.frame_set(shot_strip_2.left_handle)
-
-    # Go to Shot3
-    edit_scene.frame_set(shot_strip_3.left_handle)
-
-    # Check that grease pencil settings are identical for Shot 1 and 2
-    assert gp_settings_2.brush == gp_settings_1.brush
-    assert gpencil_shot_2.active_material == gpencil_shot_1.active_material
-    # Check that a Shot without any GP does not break the system
-    assert gp_settings_3 is None
-
-
-def test_keep_gp_toolsettings_interaction_mode(basic_synced_setup):
-    edit_scene, shot_strip_1 = basic_synced_setup
-    sync_settings = get_sync_settings()
-
-    sync_settings.keep_gpencil_tool_settings = True
-
-    interaction_mode = "PAINT_GREASE_PENCIL"
-    # Shot 1
-    # Create GP object and change interaction mode
-    bpy.context.window.scene = shot_strip_1.scene
-    bpy.ops.object.grease_pencil_add(type="MONKEY")
-    gpencil_shot_1 = bpy.context.active_object
-    # Go to paint mode
-    bpy.ops.object.mode_set(mode=interaction_mode)
-
-    # Shot 2
-    # Empty scene
-    shot_strip_2 = create_shot_scene(edit_scene, 1, shot_strip_1.right_handle)
-
-    # Shot 3
-    # Scene with a single GP object
-    shot_strip_3 = create_shot_scene(edit_scene, 1, shot_strip_2.right_handle)
-    bpy.context.window.scene = shot_strip_3.scene
-    bpy.ops.object.grease_pencil_add(type="MONKEY")
-    gpencil_shot_3 = bpy.context.active_object
-
-    # Start the tests from a neutral scene
-    bpy.context.window.scene = edit_scene
-    edit_scene.frame_set(0)
-
-    # Go to Shot 1: active GP object in paint mode
-    edit_scene.frame_set(shot_strip_1.left_handle)
-    # Go to Shot 2: no active object
-    edit_scene.frame_set(shot_strip_2.left_handle)
-    # Go to Shot 3: active GP object initially in object mode
-    edit_scene.frame_set(shot_strip_3.left_handle)
-    # Ensure GP mode was applied to the one in Shot 3, despite Shot 2 being empty
-    assert gpencil_shot_1.mode == gpencil_shot_3.mode == interaction_mode
-
-
 def test_bidirectional_within_shot_range(basic_synced_setup):
     edit_scene, shot_strip_1 = basic_synced_setup
 
@@ -335,6 +355,23 @@ def test_active_follows_playhead(basic_synced_setup):
     assert edit_scene.sequence_editor.active_strip == shot_strip_2
 
 
+def test_extras_applied_when_handler_receives_window_scene(basic_synced_setup):
+    """C operators changing the master time (e.g strip jump) trigger handlers with
+    the window's scene instead of the master scene."""
+    edit_scene, shot_strip_1 = basic_synced_setup
+    shot_strip_2 = create_shot_scene(edit_scene, 1, shot_strip_1.right_handle)
+    bpy.context.window.scene = shot_strip_1.scene
+    edit_scene.sequence_editor.active_strip = shot_strip_1
+    shot_strip_2.scene.use_preview_range = False
+
+    # Change master time without any handler call, then call the handler as Blender does.
+    edit_scene.frame_current = shot_strip_2.left_handle
+    on_frame_changed(shot_strip_1.scene, None)
+
+    assert edit_scene.sequence_editor.active_strip == shot_strip_2
+    assert shot_strip_2.scene.use_preview_range
+
+
 def test_sync_meta_strip(basic_synced_setup):
     """Test that sync resolves scene and frame correctly through nested meta strips."""
     edit_scene, shot_strip_1 = basic_synced_setup
@@ -396,3 +433,10 @@ def test_remap_frame_value_content_trim(basic_synced_setup):
         remap_frame_value(shot_strip.frame_final_start, shot_strip)
         == shot_strip.scene.frame_start + 10
     )
+
+
+def test_unmap_frame_value_roundtrip(basic_synced_setup):
+    _, shot_strip = basic_synced_setup
+    shot_strip.content_trim_start = 5
+    for frame in (shot_strip.left_handle, shot_strip.left_handle + 7):
+        assert unmap_frame_value(remap_frame_value(frame, shot_strip), shot_strip) == frame

@@ -12,13 +12,10 @@ The Timeline Synchronization panel is the main control panel for your SPArk Sequ
 ![Timeline Synchronization Panel](media/timeline_sync_panel.jpg)
 
 ### Synchronize Operator
-Toggle Synchronize System. When enabled SPArk Sequencer will handle synchronization between The Video Sequencer Editor and your 3D Viewport. All non-sequencer regions in Blender's windows will be updated to reflect the active scene strip.
+Toggle SPArk synchronization for the current workspace: Blender's *Sync Scene Time* plus the enabled advanced settings. This is the same state as the *Sync Scene Time* checkbox of the workspace, so enabling it from either place enables both. Select a sequencer scene before enabling it. When **Synchronize all Windows** is enabled, the toggle also affects windows whose workspaces use the same sequencer scene.
 
 ### Master Scene
-The Master Scene is conventionally the current timeline displayed in your Sequencer. This is the scene that contains the scene strips you want to use for synchronization. This is also the scene that will be targeted by the [Batch Render](render.md#batch-render-panel) panel.
-
-### Keep Grease Pencil Settings
-Keep the current active Grease Pencil brush while navigating between shots.
+The Master Scene selector edits the workspace's Blender sequencer scene. This is the scene that contains the scene strips you want to use for synchronization. This is also the scene that will be targeted by the [Batch Render](render.md#batch-render-panel) panel. On file load, synchronization is automatically enabled for open workspaces whose sequencer scene contains scene strips, including strips inside metastrips.
 
 ### Bidirectional
 Update the current master scene time when scrubbing/playing back in the Scene Strip's Scene. For example when navigating the Action Editor / Dopesheet. 

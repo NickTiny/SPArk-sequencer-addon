@@ -40,7 +40,7 @@ class SEQUENCE_MT_active_shot_camera_select(bpy.types.Menu):
     bl_description = "Select active shot's camera"
 
     def draw(self, context):
-        strip, _ = get_sync_master_strip(True)
+        strip, _ = get_sync_master_strip()
 
         # Draw a menu entry foreach camera in the scene.
         for cam in get_scene_cameras(strip.scene):
@@ -58,7 +58,7 @@ class SEQUENCE_MT_active_shot_scene_select(bpy.types.Menu):
     bl_description = "Select active shot's scene"
 
     def draw(self, context):
-        strip, _ = get_sync_master_strip(True)
+        strip, _ = get_sync_master_strip()
         # Draw a menu entry for each valid shot scene.
         for scene in get_valid_shot_scenes():
             props = self.layout.operator(
@@ -125,15 +125,15 @@ class VIEW3D_PT_sequence(bpy.types.Panel):
 
     def draw_header_preset(self, context: bpy.types.Context):
         self.layout.prop(
-            context.window_manager.timeline_sync_settings,
-            "master_scene",
+            context.window.workspace,
+            "sequencer_scene",
             text="",
             icon="SEQ_STRIP_DUPLICATE",
         )
 
     def draw(self, context):
         self.layout.use_property_split = True
-        master_scene = get_sync_settings().master_scene
+        master_scene = context.sequencer_scene
         if (
             not master_scene
             or not master_scene.sequence_editor
@@ -145,7 +145,7 @@ class VIEW3D_PT_sequence(bpy.types.Panel):
         self.draw_shots_list(context, master_scene.sequence_editor)
         # Draw available active shot details if window scene is strip scene.
         if (
-            strip := get_sync_master_strip(use_cache=True)[0]
+            strip := get_sync_master_strip()[0]
         ) and strip.scene == context.scene:
             self.draw_shot_strip(context, strip)
 

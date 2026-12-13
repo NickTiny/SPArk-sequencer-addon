@@ -69,6 +69,29 @@ def test_workbench_render_images(basic_render_setup):
     """Test rendering with Workbench engine."""
     _render_with_engine(basic_render_setup, "BLENDER_WORKBENCH")
 
+
+def test_render_temporarily_disables_workspace_sync(basic_render_setup):
+    edit_scene, strip = basic_render_setup
+    workspace = bpy.context.window.workspace
+    workspace.sequencer_scene = edit_scene
+    other = bpy.data.workspaces["Animation"]
+    other.sequencer_scene = bpy.data.scenes.new("Other Edit")
+    workspace.use_scene_time_sync = True
+    other.use_scene_time_sync = True
+    seen = []
+
+    def check_render_sync(scene, depsgraph):
+        seen.append((workspace.use_scene_time_sync, other.use_scene_time_sync))
+
+    bpy.app.handlers.render_pre.append(check_render_sync)
+    try:
+        _render_with_engine(basic_render_setup, "BLENDER_WORKBENCH")
+    finally:
+        bpy.app.handlers.render_pre.remove(check_render_sync)
+
+    assert seen == [(False, False)]
+    assert workspace.use_scene_time_sync and other.use_scene_time_sync
+
 def test_eevee_render_images(basic_render_setup):
     """Test rendering with Eevee engine."""
     _render_with_engine(basic_render_setup, BLENDER_EEVEE)

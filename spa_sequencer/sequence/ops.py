@@ -3,15 +3,14 @@
 
 import bpy
 
-from ..utils import register_classes, unregister_classes
+from ..utils import get_edit_scene, register_classes, unregister_classes
 from ..action_copy.core import (
     action_copy_scene,
 )
 from ..sync.core import (
     get_sync_master_strip,
-    get_sync_settings,
     remap_frame_value,
-    sync_system_update,
+    refresh_sync,
 )
 
 
@@ -30,7 +29,7 @@ class DOPESHEET_OT_sequence_navigate(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return get_sync_settings().master_scene is not None
+        return context.sequencer_scene is not None
 
     def modal(self, context: bpy.types.Context, event: bpy.types.Event):
         frame_value = int(
@@ -51,7 +50,7 @@ class DOPESHEET_OT_sequence_navigate(bpy.types.Operator):
         return {"RUNNING_MODAL"}
 
     def execute(self, context: bpy.types.Context):
-        master_scene = get_sync_settings().master_scene
+        master_scene = get_edit_scene(context)
         master_strip, _ = get_sync_master_strip()
 
         # Find a strip that matches the timing
@@ -101,10 +100,10 @@ class SEQUENCE_OT_active_shot_camera_set(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return get_sync_master_strip(use_cache=True)[0] is not None
+        return get_sync_master_strip()[0] is not None
 
     def execute(self, context: bpy.types.Context):
-        strip = get_sync_master_strip(use_cache=True)[0]
+        strip = get_sync_master_strip()[0]
         cam = bpy.data.objects.get(self.camera, None)
         # Update strip's camera.
         strip.scene_camera = cam
@@ -127,10 +126,10 @@ class SEQUENCE_OT_active_shot_scene_set(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return get_sync_master_strip(use_cache=True)[0] is not None
+        return get_sync_master_strip()[0] is not None
 
     def execute(self, context: bpy.types.Context):
-        strip = get_sync_master_strip(use_cache=True)[0]
+        strip = get_sync_master_strip()[0]
         scene = bpy.data.scenes.get(self.scene, None)
 
         strip.scene = scene
@@ -142,7 +141,7 @@ class SEQUENCE_OT_active_shot_scene_set(bpy.types.Operator):
             strip.scene_camera = scene.camera
 
         # Force sync system to update to account for this change.
-        sync_system_update(context, force=True)
+        refresh_sync(context)
         return {"FINISHED"}
 
 
@@ -156,11 +155,11 @@ class SEQUENCE_OT_check_obj_users_scene(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return context.active_object and get_sync_master_strip(use_cache=True)[0]
+        return context.active_object and get_sync_master_strip()[0]
 
     def build_obj_user_scene_report(self, obj):
         info_msg = ""
-        master_scene = get_sync_settings().master_scene
+        master_scene = get_edit_scene(bpy.context)
         strips = [
             strip
             for strip in master_scene.sequence_editor.strips_all
@@ -206,7 +205,7 @@ class SEQUENCE_OT_copy_scene_strip_setup(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return get_sync_master_strip(use_cache=True)[0]
+        return get_sync_master_strip()[0]
 
     setup_name: bpy.props.StringProperty(name="Name")
     mode: bpy.props.EnumProperty(
@@ -247,7 +246,7 @@ class SEQUENCE_OT_copy_scene_strip_setup(bpy.types.Operator):
             self.report({"ERROR"}, "Name already in use")
             return {"CANCELLED"}
         # Get current strip it's scene as a reference
-        strip = get_sync_master_strip(use_cache=True)[0]
+        strip = get_sync_master_strip()[0]
         ref_scene = strip.scene
         camera = strip.scene_camera
 
@@ -333,13 +332,7 @@ class SEQUENCE_OT_strip_jump(bpy.types.Operator):
 
 
     def execute(self, context: bpy.types.Context):
-        master_scene = get_sync_settings().master_scene
-        
-        # Fallback to context scene if no master scene is set
-        if not master_scene:
-            master_scene = context.scene
-
-        with context.temp_override(sequencer_scene=master_scene):
+        with context.temp_override(sequencer_scene=get_edit_scene(context)):
             bpy.ops.sequencer.strip_jump(next=self.next, center=False)
 
         return {"FINISHED"}

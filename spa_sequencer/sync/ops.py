@@ -3,7 +3,7 @@
 
 import bpy
 
-from ..sync.core import get_sync_settings, sync_system_update
+from ..sync.core import get_sync_settings, refresh_sync
 
 from ..utils import register_classes, unregister_classes
 
@@ -16,24 +16,12 @@ class WM_OT_timeline_sync_toggle(bpy.types.Operator):
 
     def execute(self, context: bpy.types.Context):
         sync_settings = get_sync_settings()
+        if not sync_settings.enabled and not context.sequencer_scene:
+            self.report({"WARNING"}, "Select a sequencer scene before enabling sync")
+            return {"CANCELLED"}
         sync_settings.enabled = not sync_settings.enabled
-
-        """NOTE: The below code is an integration with 
-        https://github.com/The-SPA-Studios/blender
-        it is disabled unless space_data.scene_override 
-        is included in master."""
-
-        # Setup with active space's data if applicable
-        # if (
-        #     sync_settings.enabled
-        #     and isinstance(context.space_data, bpy.types.SpaceSequenceEditor)
-        #     # and context.space_data.scene_override
-        # ):
-        # Use overriden scene defined in the SpaceSequence editor as master scene
-        # sync_settings.master_scene = context.space_data.scene_override
-
-        # Trigger sync system update
-        sync_system_update(context)
+        if sync_settings.enabled:
+            refresh_sync(context)
 
         return {"FINISHED"}
 
@@ -55,12 +43,12 @@ class WM_OT_timeline_sync_play_master(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context: bpy.types.Context):
-        return get_sync_settings().master_scene is not None
+        return context.sequencer_scene is not None
 
     def execute(self, context: bpy.types.Context):
         # Trigger playback on master scene using context override.
         with context.temp_override(
-            scene=get_sync_settings().master_scene,
+            scene=context.sequencer_scene,
         ):
             bpy.ops.screen.animation_play(sync=True)
         return {"FINISHED"}
